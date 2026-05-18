@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BahoCRM</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+ <style>
+  .column { min-height: 650px; }
+  .card { 
+    transition: all 0.3s; 
+    position: relative; 
+  }
+  .card:hover { 
+    transform: translateY(-5px); 
+    box-shadow: 0 15px 20px -5px rgb(0 0 0 / 0.1); 
+  }
+
+  /* O‘chirish tugmasi */
+  .delete-task {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    background: white;
+    color: #ef4444;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+    opacity: 0;
+    transition: all 0.2s;
+    border: 1px solid #fca5a5;
+    z-index: 10;
+  }
+  .card:hover .delete-task {
+    opacity: 1;
+  }
+</style>
+</head>
+<body class="bg-slate-100">
+<!-- LOGIN -->
+<div id="auth-screen" class="fixed inset-0 bg-slate-100 flex items-center justify-center z-50">
+
+  <div class="bg-white p-8 rounded-2xl shadow-xl w-96">
+
+    <h1 class="text-3xl font-bold text-indigo-600 mb-6 text-center">
+      Kanban CRM
+    </h1>
+
+    <input
+      id="email"
+      type="email"
+      placeholder="Email"
+      class="w-full border p-3 rounded-xl mb-4"
+    >
+
+    <input
+      id="password"
+      type="password"
+      placeholder="Parol"
+      class="w-full border p-3 rounded-xl mb-4"
+    >
+
+    <button
+      onclick="login()"
+      class="w-full bg-indigo-600 text-white p-3 rounded-xl"
+    >
+      Kirish
+    </button>
+
+    <button
+      onclick="register()"
+
+      class="w-full mt-3 bg-gray-200 p-3 rounded-xl"
+    >
+      Ro‘yxatdan o‘tish
+    </button>
+
+  </div>
+
+</div>
+
+<div class="flex h-screen">
+  <!-- Sidebar -->
+  <div class="w-72 bg-white border-r flex flex-col">
+    <div class="p-6 border-b">
+      <h1 class="text-3xl font-bold text-indigo-600">BahoCRM</h1>
+    </div>
+    <div class="p-4">
+      <button onclick="newBoard()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-3 rounded-xl flex items-center justify-center gap-2">
+        <i class="fas fa-plus"></i> Yangi Doska
+      </button>
+    </div>
+    <div class="flex-1 overflow-auto px-3" id="boards-list"></div>
+  </div>
+
+  <!-- Main -->
+  <div class="flex-1 flex flex-col">
+    <div class="bg-indigo-600 text-white px-6 py-4 flex justify-between items-center">
+      <h2 id="current-board-name" class="text-2xl font-semibold">Doska tanlanmagan</h2>
+      <div class="flex gap-3">
+<button onclick="logout()" class="bg-red-500 text-white px-4 py-2 rounded-xl">
+  Logout
+</button>
+        <button onclick="showTaskModal()" class="bg-white text-indigo-700 px-4 py-2 rounded-xl flex items-center gap-2">
+          + Task
+        </button>
+        <button onclick="newColumn()" class="bg-white/20 px-4 py-2 rounded-xl flex items-center gap-2">
+          + Ustun
+        </button>
+      </div>
+    </div>
+    <div id="columns-container" class="flex-1 p-6 overflow-auto flex gap-6"></div>
+  </div>
+</div>
+
+<!-- TASK MODAL -->
+<div id="task-modal" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+  <div class="bg-white p-6 rounded-xl w-96">
+    <h2 class="text-xl font-bold mb-4">Yangi Task</h2>
+    <input id="task-title" class="w-full border p-2 rounded mb-3" placeholder="Task nomi">
+    <p class="text-sm mb-1">Muddat</p>
+    <input id="task-due-date" type="datetime-local" class="w-full border p-2 rounded mb-3">
+    <div class="mb-4">
+      <label><input type="radio" name="priority" value="high" checked> Yuqori</label><br>
+      <label><input type="radio" name="priority" value="medium"> O‘rta</label><br>
+      <label><input type="radio" name="priority" value="low"> Past</label>
+    </div>
+    <div class="flex gap-2">
+      <button onclick="hideModal()" class="flex-1 bg-gray-300 p-2 rounded">Bekor</button>
+      <button onclick="saveTask()" class="flex-1 bg-indigo-600 text-white p-2 rounded">Saqlash</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ================= SUPABASE =================
+const SUPABASE_URL = 'https://wahmtudowhkynwimedde.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_mHGqD0ssQ29qy1l0x1iSww_pHMwpf_F';
+const client = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let boards = [];
+let currentUserId = null;
+let currentBoardId = null;
+
+// ================= LOAD =================
+async function loadBoards() {
+ const { data, error } = await client
+  .from('boards')
+  .select('*')
+  .eq('user_id', currentUserId);
+
+if (error) return alert(error.message);
+  boards = data || [];
+  renderBoardsList();
+  if (boards.length > 0) openBoard(boards[0].id);
+}
+
+// ================= SAVE =================
+async function saveBoard(board) {
+  await client.from('boards').upsert(board);
+}
+
+// ================= BOARDS =================
+function renderBoardsList() {
+  const el = document.getElementById('boards-list');
+  el.innerHTML = '';
+  boards.forEach(board => {
+    const div = document.createElement('div');
+    div.className = "px-4 py-3 my-2 bg-gray-100 rounded-xl cursor-pointer group flex justify-between items-center";
+    div.innerHTML = `
+      <span onclick="openBoard('${board.id}')">${board.name}</span>
+      <button onclick="deleteBoard('${board.id}', event)" class="text-red-500 opacity-0 group-hover:opacity-100">
+        <i class="fas fa-trash"></i>
+      </button>
+    `;
+    el.appendChild(div);
+  });
+}
+
+async function newBoard() {
+  const name = prompt("Doska nomi");
+  if (!name) return;
+  const board = {
+  id: crypto.randomUUID(),
+  name,
+  user_id: currentUserId,   // 🔥 MUHIM
+  columns: [],
+  tasks: []
+};
+  boards.push(board);
+  await saveBoard(board);
+  renderBoardsList();
+  openBoard(board.id);
+}
+
+async function deleteBoard(id, e) {
+  if (e) e.stopPropagation();
+  if (!confirm("Bu doskani butunlay o‘chirishni xohlaysizmi?")) return;
+
+  boards = boards.filter(b => b.id !== id);
+  await client.from('boards').delete().eq('id', id);
+  renderBoardsList();
+  if (currentBoardId === id && boards.length > 0) openBoard(boards[0].id);
+}
+
+function openBoard(id) {
+  currentBoardId = id;
+  const board = boards.find(b => b.id === id);
+  document.getElementById('current-board-name').innerText = board.name;
+  renderColumns();
+}
+
+// ================= COLUMN =================
+async function newColumn() {
+  const board = boards.find(b => b.id === currentBoardId);
+  if (!board) return alert("Doska tanlang");
+  const name = prompt("Ustun nomi:");
+  if (!name) return;
+  board.columns.push({
+    id: crypto.randomUUID(),
+    title: name
+  });
+  await saveBoard(board);
+  renderColumns();
+}
+
+// ================= TASK =================
+function showTaskModal() {
+  if (!currentBoardId) return alert("Avval doska tanlang!");
+  document.getElementById('task-modal').classList.remove('hidden');
+}
+
+function hideModal() {
+  document.getElementById('task-modal').classList.add('hidden');
+}
+
+async function saveTask() {
+
+  const title = document.getElementById('task-title').value;
+  const priority = document.querySelector('input[name="priority"]:checked').value;
+  const dueDate = document.getElementById('task-due-date').value;
+
+  const board = boards.find(b => b.id === currentBoardId);
+
+  board.tasks.push({
+    id: crypto.randomUUID(),
+    title,
+    priority,
+    dueDate,
+    column: board.columns[0]?.id
+  });
+
+  await saveBoard(board);
+
+  hideModal();
+  renderColumns();
+}
+
+ 
+function renderColumns() {
+  const container = document.getElementById('columns-container');
+  container.innerHTML = '';
+  const board = boards.find(b => b.id === currentBoardId);
+  if (!board) return;
+
+  board.columns.forEach(col => {
+    const colEl = document.createElement('div');
+    colEl.className = "flex-1 bg-white rounded-xl p-4";
+    let tasksHTML = '';
+
+   board.tasks.filter(t => t.column === col.id).forEach(task => {
+  const priority = task.priority || 'low';
+  const color = priority === 'high' ? 'bg-red-100 border-red-400' : 
+                priority === 'medium' ? 'bg-yellow-100 border-yellow-400' : 'bg-green-100 border-green-400';
+
+  tasksHTML += `
+    <div class="card p-3 border rounded mb-2 cursor-grab ${color}" 
+         draggable="true" 
+         ondragstart="dragStart(event,'${task.id}')"
+         onclick="editTask('${task.id}')">
+      
+      <!-- O‘chirish tugmasi -->
+      <button onclick="deleteTask('${task.id}', event)" class="delete-task">
+        <i class="fas fa-trash"></i>
+      </button>
+
+      <div class="font-medium">${task.title}</div>
+      ${task.dueDate ? `<div class="text-xs text-gray-600 mt-1">📅 ${new Date(task.dueDate).toLocaleString()}</div>` : ''}
+    </div>`;
+});
+
+    colEl.innerHTML = `
+      <div class="font-bold mb-3 flex justify-between">
+        <span>${col.title}</span>
+        <button onclick="deleteColumn('${col.id}', event)" class="text-red-500">
+          <i class="fas fa-trash"></i>
+        </button>
+      </div>
+      ${tasksHTML}
+    `;
+    colEl.ondragover = e => e.preventDefault();
+    colEl.ondrop = e => drop(e, col.id);
+    container.appendChild(colEl);
+  });
+}
+
+// ================= DRAG DROP =================
+function dragStart(e, id) {
+  e.dataTransfer.setData("text", id);
+}
+
+async function drop(e, colId) {
+  const taskId = e.dataTransfer.getData("text");
+  const board = boards.find(b => b.id === currentBoardId);
+  const task = board.tasks.find(t => t.id === taskId);
+  if (task) task.column = colId;
+  await saveBoard(board);
+  renderColumns();
+}
+
+function editTask(taskId) {
+  const board = boards.find(b => b.id === currentBoardId);
+  const task = board.tasks.find(t => t.id === taskId);
+  if (!task) return;
+
+  editingTaskId = taskId;   // global o'zgaruvchi bo'lishi kerak
+
+  document.getElementById('task-title').value = task.title || '';
+  document.getElementById('task-due-date').value = task.dueDate || '';
+  
+  // Priority tanlash
+  const radios = document.querySelectorAll('input[name="priority"]');
+  radios.forEach(radio => {
+    radio.checked = (radio.value === (task.priority || 'low'));
+  });
+
+  document.getElementById('task-modal').classList.remove('hidden');
+}
+
+// ================= DELETE COLUMN =================
+async function deleteColumn(colId, e) {
+  if (e) e.stopPropagation();
+  if (!confirm("Bu ustunni o‘chirishni xohlaysizmi?")) return;
+
+  const board = boards.find(b => b.id === currentBoardId);
+  if (!board) return;
+
+  board.columns = board.columns.filter(c => c.id !== colId);
+  board.tasks = board.tasks.filter(t => t.column !== colId);
+  await saveBoard(board);
+  renderColumns();
+}
+
+// ================= DELETE TASK =================
+function deleteTask(taskId, e) {
+  if (e) e.stopPropagation();
+
+  const ok = confirm("O‘chirishni tasdiqlaysizmi?");
+  if (!ok) return;
+
+  const board = boards.find(b => b.id === currentBoardId);
+
+  board.tasks = board.tasks.filter(t => t.id !== taskId);
+
+  saveBoard(board);   // 🔥 BU SHART!
+
+  renderColumns();
+}
+// ================= INIT =================
+client.auth.getSession().then(({ data }) => {
+
+  if (data.session) {
+    currentUserId = data.session.user.id;
+    document.getElementById('auth-screen').style.display = 'none';
+    loadBoards();
+  }
+
+});
+
+
+async function login() {
+
+  const email = document.getElementById('email').value;
+  const password = document.getElementById('password').value;
+
+  const { data, error } = await client.auth.signInWithPassword({
+  email,
+  password
+});
+
+  if (error) {
+    alert(error.message);
+    return;
+  }
+currentUserId = data.user.id;
+  document.getElementById('auth-screen').style.display = 'none';
+
+  alert("Kirish muvaffaqiyatli!");
+}
+
+async function register() {
+
+  const email = document.getElementById('email').value;
+  const password = document.getElementById('password').value;
+
+  const { error } = await client.auth.signUp({
+    email,
+    password
+  });
+
+  if (error) {
+    alert(error.message);
+    return;
+  }
+
+  alert("Ro‘yxatdan o‘tildi!");
+}
+
+async function logout() {
+
+  await client.auth.signOut();
+
+  currentUserId = null;
+
+  document.getElementById('auth-screen').style.display = 'flex';
+
+  boards = [];
+  currentBoardId = null;
+
+  renderBoardsList();
+  document.getElementById('columns-container').innerHTML = '';
+
+  alert("Chiqildi!");
+}
+
+
+</script>
+</body>
+</html>
